@@ -42,6 +42,51 @@ if [ -z "${ARROW_DEBUG_MEMORY_POOL}" ]; then
   export ARROW_DEBUG_MEMORY_POOL=trap
 fi
 
+# CI ONLY, NOT FOR UPSTREAM: run the new GH-38804 tests by name, many times and
+# without retries, instead of the whole test suite.
+case_probe=$(mktemp -d)
+touch "${case_probe}/case"
+if [ -e "${case_probe}/CASE" ]; then
+  echo "GH-38804: the temporary directory is case-insensitive"
+else
+  echo "GH-38804: the temporary directory is case-sensitive"
+fi
+rm -r "${case_probe}"
+
+function run_new_tests() {
+  local name=$1 filter=$2 expected=$(($3 * GTEST_REPEAT)) status=0 log ran skipped
+  log=$(mktemp)
+  GTEST_FILTER=${filter} ctest \
+    --tests-regex "^${name}\$" \
+    --timeout 900 \
+    --verbose > "${log}" 2>&1 || status=$?
+  # Show the first round, and everything if something is wrong
+  ran=$(grep -cE "\[ +OK \]" "${log}" || :)
+  skipped=$(grep -cE "\[ +SKIPPED +\]" "${log}" || :)
+  if [ "${status}" -ne 0 ] || [ "${ran}" -ne "${expected}" ] || [ "${skipped}" -ne 0 ]; then
+    cat "${log}"
+    echo "GH-38804: FAIL ${name}: ${ran} of ${expected} passed, ${skipped} skipped, exit ${status}"
+    new_tests_status=1
+  else
+    grep -E "\[ +OK \]" "${log}" | head -n "$3"
+    echo "GH-38804: PASS ${name}: ${ran} of ${expected} passed"
+  fi
+}
+
+set +x
+new_tests_status=0
+export GTEST_REPEAT=${GH38804_REPEAT:-20}
+pushd "${build_dir}"
+if [ -z "${PYTHON}" ] && ! which python > /dev/null 2>&1; then
+  export PYTHON=python3
+fi
+run_new_tests arrow-utility-test "GetFileIdentity.Basics" 1
+run_new_tests arrow-async-utility-test "AsyncTaskScheduler.PurgeUnsubmitted" 1
+run_new_tests arrow-dataset-dataset-writer-test \
+  "*.MaxOpenFilesOpenError:*.MaxRowsQueuedOpenError:*.MaxOpenFilesCreateDirError:*CollidingDestinationsTest.*:*CaseVariantsTest.*:LocalDatasetWriterTest.*" 11
+popd
+exit "${new_tests_status}"
+
 exclude_tests=()
 ctest_options=()
 if ! type azurite >/dev/null 2>&1; then
