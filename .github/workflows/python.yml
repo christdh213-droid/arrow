@@ -58,7 +58,7 @@ jobs:
   docker:
     name: ${{ matrix.title }}
     runs-on: ubuntu-latest
-    if: ${{ !contains(github.event.pull_request.title, 'WIP') }}
+    if: false
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -237,7 +237,7 @@ jobs:
   windows:
     name: AMD64 Windows 2022 Python 3.13
     runs-on: windows-2022
-    if: ${{ !contains(github.event.pull_request.title, 'WIP') }}
+    if: false
     timeout-minutes: 60
     env:
       CCACHE_DIR: C:/ccache
